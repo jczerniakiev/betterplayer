@@ -26,7 +26,8 @@ subs_0.vtt
 ''';
 
 /// Serves HLS playlists. /slow/master.m3u8 is delayed, so another data source
-/// can be set up while it's loading.
+/// can be set up while it's loading. /broken/master.m3u8 is delayed as well,
+/// then the connection is dropped, so loading of the playlist fails.
 class _PlaylistServer {
   static const Duration slowDelay = Duration(milliseconds: 500);
   late HttpServer _server;
@@ -39,6 +40,13 @@ class _PlaylistServer {
       final path = request.uri.path;
       if (path == "/slow/master.m3u8") {
         await Future<void>.delayed(slowDelay);
+      }
+      if (path == "/broken/master.m3u8") {
+        await Future<void>.delayed(slowDelay);
+        final socket =
+            await request.response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return;
       }
       final body = path.endsWith("master.m3u8")
           ? _masterPlaylist
@@ -172,6 +180,22 @@ void main() {
       expect(subtitleNames(controller), ["none"]);
       expect(controller.betterPlayerAsmsAudioTracks ?? [], isEmpty);
       expect(controller.betterPlayerAsmsTracks, isEmpty);
+    });
+
+    test("failed playlist load of previous source doesn't affect next source",
+        () async {
+      final controller =
+          BetterPlayerMockController(const BetterPlayerConfiguration());
+      controller
+          .setupDataSource(hlsDataSource(server.url("broken/master.m3u8")))
+          .ignore();
+      await controller
+          .setupDataSource(hlsDataSource(server.url("fast/master.m3u8")));
+      await waitForSlowPlaylist();
+
+      // Subtitles of the next source are set up once (single "none").
+      expect(subtitleNames(controller), ["English subtitles", "none"]);
+      expect(controller.betterPlayerAsmsAudioTracks?.length, 2);
     });
 
     test("same data source set up twice adds subtitles once", () async {
