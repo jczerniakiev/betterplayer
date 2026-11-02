@@ -1,1 +1,9 @@
+pluginManagement {
+    plugins {
+        // Keep in sync with ext.kotlinVersion in build.gradle. Flutter tooling (flutter analyze --suggestions)
+        // reads the KGP version from this declaration.
+        id "org.jetbrains.kotlin.android" version "2.3.21"
+    }
+}
+
 rootProject.name = 'better_player'
