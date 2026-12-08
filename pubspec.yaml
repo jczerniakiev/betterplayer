@@ -23,6 +23,7 @@ dependencies:
   collection: ^1.19.1
   xml: ^6.6.1
   material_ui: ^1.12.0
+  cupertino_ui: ^1.1.8
 
 dev_dependencies:
   lint: ^2.13.0

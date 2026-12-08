@@ -1,5 +1,5 @@
 import 'package:better_player/better_player.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 ///UI configuration of Better Player. Allows to change colors/icons/behavior
