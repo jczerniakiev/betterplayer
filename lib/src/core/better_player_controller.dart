@@ -190,6 +190,10 @@ class BetterPlayerController {
   ///Selected videoPlayerValue when error occurred.
   VideoPlayerValue? _videoPlayerValueOnError;
 
+  ///Error description already sent in exception event. Used to send exception
+  ///event once per error instead of on every video player value change.
+  String? _reportedErrorDescription;
+
   ///Flag which holds information about player visibility
   bool _isPlayerVisible = true;
 
@@ -252,6 +256,9 @@ class BetterPlayerController {
     _hasCurrentDataSourceStarted = false;
     _hasCurrentDataSourceInitialized = false;
     _betterPlayerDataSource = betterPlayerDataSource;
+    // Error position of previous data source mustn't be used in retry of
+    // this one.
+    _videoPlayerValueOnError = null;
     _betterPlayerSubtitlesSourceList.clear();
 
     ///Build videoPlayerController if null
@@ -810,14 +817,22 @@ class BetterPlayerController {
 
     if (currentVideoPlayerValue.hasError) {
       _videoPlayerValueOnError ??= currentVideoPlayerValue;
-      _postEvent(
-        BetterPlayerEvent(
-          BetterPlayerEventType.exception,
-          parameters: <String, dynamic>{
-            "exception": currentVideoPlayerValue.errorDescription
-          },
-        ),
-      );
+      // Error stays in the value until a new data source is set, so every
+      // later change (play, seek, volume, ...) would report it again.
+      if (currentVideoPlayerValue.errorDescription !=
+          _reportedErrorDescription) {
+        _reportedErrorDescription = currentVideoPlayerValue.errorDescription;
+        _postEvent(
+          BetterPlayerEvent(
+            BetterPlayerEventType.exception,
+            parameters: <String, dynamic>{
+              "exception": currentVideoPlayerValue.errorDescription
+            },
+          ),
+        );
+      }
+    } else {
+      _reportedErrorDescription = null;
     }
     if (currentVideoPlayerValue.initialized &&
         !_hasCurrentDataSourceInitialized) {
