@@ -1,3 +1,5 @@
+import 'dart:ui' show AppLifecycleState;
+
 import 'package:better_player/better_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'better_player_mock_controller.dart';
@@ -430,6 +432,47 @@ void main() {
         betterPlayerMockController.startNextVideoTimer();
         await Future.delayed(const Duration(milliseconds: 3000), () {});
         expect(eventCount, 3);
+      });
+
+      test(
+          "onPlayerVisibilityChanged without data source doesn't throw "
+          "(handleLifecycle enabled)", () async {
+        final BetterPlayerController betterPlayerMockController =
+            BetterPlayerTestUtils.setupBetterPlayerMockController();
+        expect(betterPlayerMockController.videoPlayerController, null);
+        betterPlayerMockController.onPlayerVisibilityChanged(0);
+        betterPlayerMockController.onPlayerVisibilityChanged(1);
+        //Method is async, let it complete so an error would fail the test.
+        await Future.delayed(Duration.zero);
+      });
+
+      test("setAppLifecycleState without data source doesn't throw", () {
+        final BetterPlayerController betterPlayerMockController =
+            BetterPlayerTestUtils.setupBetterPlayerMockController();
+        expect(betterPlayerMockController.videoPlayerController, null);
+        betterPlayerMockController
+            .setAppLifecycleState(AppLifecycleState.paused);
+        betterPlayerMockController
+            .setAppLifecycleState(AppLifecycleState.resumed);
+      });
+
+      test(
+          "setAppLifecycleState without data source still blocks play "
+          "until app is resumed", () async {
+        final BetterPlayerController betterPlayerMockController =
+            BetterPlayerTestUtils.setupBetterPlayerMockController();
+        betterPlayerMockController
+            .setAppLifecycleState(AppLifecycleState.paused);
+        final videoPlayerController =
+            BetterPlayerTestUtils.setupMockVideoPlayerControler();
+        betterPlayerMockController.videoPlayerController =
+            videoPlayerController;
+        await betterPlayerMockController.play();
+        expect(betterPlayerMockController.isPlaying(), false);
+        betterPlayerMockController
+            .setAppLifecycleState(AppLifecycleState.resumed);
+        await betterPlayerMockController.play();
+        expect(betterPlayerMockController.isPlaying(), true);
       });
     },
   );

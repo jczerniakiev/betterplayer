@@ -982,6 +982,11 @@ class BetterPlayerController {
         betterPlayerConfiguration
             .playerVisibilityChangedBehavior!(visibilityFraction);
       } else {
+        // Player can be visible before data source has been set up, so there's
+        // nothing to play or pause yet.
+        if (videoPlayerController == null) {
+          return;
+        }
         if (visibilityFraction == 0) {
           _wasPlayingBeforePause ??= isPlaying();
           pause();
@@ -1066,6 +1071,11 @@ class BetterPlayerController {
   void setAppLifecycleState(AppLifecycleState appLifecycleState) {
     if (_isAutomaticPlayPauseHandled()) {
       _appLifecycleState = appLifecycleState;
+      // Lifecycle state is still stored, so play() called after data source
+      // setup (e.g. autoPlay) respects it.
+      if (videoPlayerController == null) {
+        return;
+      }
       if (appLifecycleState == AppLifecycleState.resumed) {
         if (_wasPlayingBeforePause == true && _isPlayerVisible) {
           play();
@@ -1271,9 +1281,10 @@ class BetterPlayerController {
   }
 
   ///Build headers map that will be used to setup video player controller. Apply
-  ///DRM headers if available.
+  ///DRM headers if available. A copy is returned, so the data source headers
+  ///(which might be unmodifiable, e.g. const) stay untouched.
   Map<String, String?> _getHeaders() {
-    final headers = betterPlayerDataSource!.headers ?? {};
+    final headers = <String, String?>{...?betterPlayerDataSource!.headers};
     if (betterPlayerDataSource?.drmConfiguration?.drmType ==
             BetterPlayerDrmType.token &&
         betterPlayerDataSource?.drmConfiguration?.token != null) {
