@@ -557,7 +557,7 @@ class BetterPlayerController {
         break;
       case BetterPlayerDataSourceType.memory:
         final file = await _createFile(_betterPlayerDataSource!.bytes!,
-            extension: _betterPlayerDataSource!.videoExtension);
+            extension: _betterPlayerDataSource!.videoExtension ?? "temp");
 
         if (file.existsSync()) {
           await videoPlayerController?.setFileDataSource(file,
@@ -589,8 +589,7 @@ class BetterPlayerController {
 
   ///Create file from provided list of bytes. File will be created in temporary
   ///directory.
-  Future<File> _createFile(List<int> bytes,
-      {String? extension = "temp"}) async {
+  Future<File> _createFile(List<int> bytes, {String extension = "temp"}) async {
     final String dir = (await getTemporaryDirectory()).path;
     final File temp = File(
         '$dir/better_player_${DateTime.now().millisecondsSinceEpoch}.$extension');
