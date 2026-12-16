@@ -392,19 +392,21 @@ class BetterPlayerController {
   ///Segments are also cached, so same segment won't load twice. Only one
   ///pack of segments can be load at given time.
   Future _loadAsmsSubtitlesSegments(Duration position) async {
+    if (_asmsSegmentsLoading) {
+      return;
+    }
+    _asmsSegmentsLoading = true;
     try {
-      if (_asmsSegmentsLoading) {
-        return;
-      }
-      _asmsSegmentsLoading = true;
       final BetterPlayerSubtitlesSource? source = _betterPlayerSubtitlesSource;
       final Duration loadDurationEnd = Duration(
           milliseconds: position.inMilliseconds +
               5 * (_betterPlayerSubtitlesSource?.asmsSegmentsTime ?? 5000));
 
+      ///Segment containing current position is included as well, otherwise
+      ///first segment (and segment after seek) would never be loaded.
       final segmentsToLoad = _betterPlayerSubtitlesSource?.asmsSegments
           ?.where((segment) {
-            return segment.startTime > position &&
+            return segment.endTime > position &&
                 segment.endTime < loadDurationEnd &&
                 !_asmsSegmentsLoaded.contains(segment.realUrl);
           })
@@ -428,9 +430,10 @@ class BetterPlayerController {
           _asmsSegmentsLoaded.addAll(segmentsToLoad);
         }
       }
-      _asmsSegmentsLoading = false;
     } catch (exception) {
       BetterPlayerUtils.log("Load ASMS subtitle segments failed: $exception");
+    } finally {
+      _asmsSegmentsLoading = false;
     }
   }
 
