@@ -190,6 +190,10 @@ class BetterPlayerController {
   ///Selected videoPlayerValue when error occurred.
   VideoPlayerValue? _videoPlayerValueOnError;
 
+  ///Incremented on every [setupDataSource] call. Lets results of asynchronous
+  ///work started for a data source be dropped once another one is set up.
+  int _setupDataSourceId = 0;
+
   ///Error description already sent in exception event. Used to send exception
   ///event once per error instead of on every video player value change.
   String? _reportedErrorDescription;
@@ -271,6 +275,8 @@ class BetterPlayerController {
 
     ///Clear asms tracks
     betterPlayerAsmsTracks.clear();
+    _betterPlayerAsmsAudioTracks = null;
+    _betterPlayerAsmsAudioTrack = null;
 
     ///Setup subtitles
     final List<BetterPlayerSubtitlesSource>? betterPlayerSubtitlesSourceList =
@@ -280,9 +286,13 @@ class BetterPlayerController {
           .addAll(betterPlayerDataSource.subtitles!);
     }
 
+    final int setupDataSourceId = ++_setupDataSourceId;
     if (_isDataSourceAsms(betterPlayerDataSource)) {
-      _setupAsmsDataSource(betterPlayerDataSource).then((dynamic value) {
-        _setupSubtitles();
+      _setupAsmsDataSource(betterPlayerDataSource, setupDataSourceId)
+          .then((bool isCurrent) {
+        if (isCurrent) {
+          _setupSubtitles();
+        }
       });
     } else {
       _setupSubtitles();
@@ -314,30 +324,43 @@ class BetterPlayerController {
       (BetterPlayerAsmsUtils.isDataSourceDash(betterPlayerDataSource.url) ||
           betterPlayerDataSource.videoFormat == BetterPlayerVideoFormat.dash);
 
+  ///Whether [setupDataSourceId] still belongs to the latest [setupDataSource]
+  ///call of a not disposed controller.
+  bool _isCurrentSetupDataSource(int setupDataSourceId) =>
+      !_disposed && setupDataSourceId == _setupDataSourceId;
+
   ///Configure HLS / DASH data source based on provided data source and configuration.
   ///This method configures tracks, subtitles and audio tracks from given
-  ///master playlist.
-  Future _setupAsmsDataSource(BetterPlayerDataSource source) async {
+  ///master playlist. Returns false (and applies nothing) when another data
+  ///source has been set up while the playlist was loading.
+  Future<bool> _setupAsmsDataSource(
+      BetterPlayerDataSource source, int setupDataSourceId) async {
     final List<String?> fetchResult =
         await BetterPlayerAsmsUtils.getDataFromUrlWithFinalUrl(
-      betterPlayerDataSource!.url,
+      source.url,
       _getHeaders(),
     );
+    if (!_isCurrentSetupDataSource(setupDataSourceId)) {
+      return false;
+    }
 
     final String? data = fetchResult[0];
-    final String parseUrl = fetchResult[1] ?? betterPlayerDataSource!.url;
+    final String parseUrl = fetchResult[1] ?? source.url;
 
     if (data != null) {
       final BetterPlayerAsmsDataHolder _response =
           await BetterPlayerAsmsUtils.parse(data, parseUrl);
+      if (!_isCurrentSetupDataSource(setupDataSourceId)) {
+        return false;
+      }
 
       /// Load tracks
-      if (_betterPlayerDataSource?.useAsmsTracks == true) {
+      if (source.useAsmsTracks == true) {
         _betterPlayerAsmsTracks = _response.tracks ?? [];
       }
 
       /// Load subtitles
-      if (betterPlayerDataSource?.useAsmsSubtitles == true) {
+      if (source.useAsmsSubtitles == true) {
         final List<BetterPlayerAsmsSubtitle> asmsSubtitles =
             _response.subtitles ?? [];
         asmsSubtitles.forEach((BetterPlayerAsmsSubtitle asmsSubtitle) {
@@ -356,14 +379,14 @@ class BetterPlayerController {
       }
 
       ///Load audio tracks
-      if (betterPlayerDataSource?.useAsmsAudioTracks == true &&
-          _isDataSourceAsms(betterPlayerDataSource!)) {
+      if (source.useAsmsAudioTracks == true && _isDataSourceAsms(source)) {
         _betterPlayerAsmsAudioTracks = _response.audios ?? [];
         if (_betterPlayerAsmsAudioTracks?.isNotEmpty == true) {
           setAudioTrack(_betterPlayerAsmsAudioTracks!.first);
         }
       }
     }
+    return true;
   }
 
   ///Setup subtitles to be displayed from given subtitle source.
@@ -1019,6 +1042,7 @@ class BetterPlayerController {
     if (videoPlayerController == null) {
       throw StateError("The data source has not been initialized");
     }
+
     ///Fire and forget method, so nothing can catch what it throws. Leave the
     ///player untouched on failure - seeking and resuming a source that never
     ///loaded would only throw again.
