@@ -486,7 +486,9 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 
         int64_t duration = [BetterPlayerTimeUtils FLTCMTimeToMillis:(_player.currentItem.asset.duration)];
         if (_overriddenDuration > 0 && duration > _overriddenDuration){
-            _player.currentItem.forwardPlaybackEndTime = CMTimeMake(_overriddenDuration/1000, 1);
+            // Milliseconds with timescale 1000 (integer division by 1000 would
+            // truncate the duration to full seconds).
+            _player.currentItem.forwardPlaybackEndTime = CMTimeMake(_overriddenDuration, 1000);
         }
 
         _isInitialized = true;
