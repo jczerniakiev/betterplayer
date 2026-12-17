@@ -15,7 +15,14 @@
 
 
 @implementation BetterPlayerPlugin
+// Process-wide state shared by every plugin instance (one per Flutter engine).
+// Texture ids are unique per process (texturesCount), the now playing info and the
+// remote command center are process-wide, and there is a single HLS caching proxy
+// on port 8080. Created once, so registering the plugin for another engine
+// doesn't reset it.
 NSMutableDictionary* _dataSourceDict;
+// textureId -> @[player, time observer id], so the observer can be removed by any
+// plugin instance, also one of another engine.
 NSMutableDictionary*  _timeObserverIdDict;
 NSMutableDictionary*  _artworkImageDict;
 CacheManager* _cacheManager;
@@ -41,17 +48,25 @@ bool _remoteCommandsInitialized = false;
     _messenger = [registrar messenger];
     _registrar = registrar;
     _players = [NSMutableDictionary dictionaryWithCapacity:1];
-    _timeObserverIdDict = [NSMutableDictionary dictionary];
-    _artworkImageDict = [NSMutableDictionary dictionary];
-    _dataSourceDict = [NSMutableDictionary dictionary];
-    _cacheManager = [[CacheManager alloc] init];
-    [_cacheManager setup];
+    static dispatch_once_t sharedStateOnceToken;
+    dispatch_once(&sharedStateOnceToken, ^{
+        _timeObserverIdDict = [NSMutableDictionary dictionary];
+        _artworkImageDict = [NSMutableDictionary dictionary];
+        _dataSourceDict = [NSMutableDictionary dictionary];
+        _cacheManager = [[CacheManager alloc] init];
+        [_cacheManager setup];
+    });
     return self;
 }
 
 - (void)detachFromEngineForRegistrar:(NSObject<FlutterPluginRegistrar>*)registrar {
     for (NSNumber* textureId in _players.allKeys) {
         BetterPlayer* player = _players[textureId];
+        // The shared state outlives this engine: drop what belongs to its players.
+        if (player == _notificationPlayer || _timeObserverIdDict[textureId]) {
+            [self disposeNotificationData:player];
+        }
+        [_dataSourceDict removeObjectForKey:textureId];
         [player disposeSansEventChannel];
     }
     [_players removeAllObjects];
@@ -245,7 +260,7 @@ bool _remoteCommandsInitialized = false;
     }];
 
     NSString* key =  [self getTextureId:player];
-    [ _timeObserverIdDict setObject:_timeObserverId forKey: key];
+    [ _timeObserverIdDict setObject:@[player, _timeObserverId] forKey: key];
 }
 
 
@@ -255,7 +270,7 @@ bool _remoteCommandsInitialized = false;
         _remoteCommandsInitialized = false;
     }
     NSString* key =  [self getTextureId:player];
-    id _timeObserverId = _timeObserverIdDict[key];
+    id _timeObserverId = [_timeObserverIdDict[key] lastObject];
     [_timeObserverIdDict removeObjectForKey: key];
     [_artworkImageDict removeObjectForKey:key];
     if (_timeObserverId){
@@ -268,13 +283,14 @@ bool _remoteCommandsInitialized = false;
 - (void) stopOtherUpdateListener: (BetterPlayer*) player{
     NSString* currentPlayerTextureId = [self getTextureId:player];
     for (NSString* textureId in _timeObserverIdDict.allKeys) {
-        if (currentPlayerTextureId == textureId){
+        if ([textureId isEqual:currentPlayerTextureId]){
             continue;
         }
 
-        id timeObserverId = [_timeObserverIdDict objectForKey:textureId];
-        BetterPlayer* playerToRemoveListener = [_players objectForKey:textureId];
-        [playerToRemoveListener.player removeTimeObserver: timeObserverId];
+        // The player may belong to another engine, so it's not in _players.
+        NSArray* entry = [_timeObserverIdDict objectForKey:textureId];
+        BetterPlayer* playerToRemoveListener = entry.firstObject;
+        [playerToRemoveListener.player removeTimeObserver: entry.lastObject];
     }
     [_timeObserverIdDict removeAllObjects];
 
