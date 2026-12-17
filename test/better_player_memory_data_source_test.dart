@@ -12,6 +12,9 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late Directory temporaryDirectory;
   String? sentUri;
+  // When true, platform reports an error instead of "initialized", like iOS
+  // for a file AVPlayer can't open ("Cannot Open").
+  bool failSetDataSource = false;
 
   setUp(() {
     temporaryDirectory = Directory.systemTemp.createTempSync("better_player");
@@ -19,6 +22,7 @@ void main() {
         const MethodChannel("plugins.flutter.io/path_provider"),
         (MethodCall methodCall) async => temporaryDirectory.path);
     sentUri = null;
+    failSetDataSource = false;
     // Platform side: "initialized" is sent after setDataSource.
     // (MockMethodChannel sends it as soon as the event channel is listened to,
     // which is before the file with bytes is written and setDataSource called.)
@@ -37,15 +41,19 @@ void main() {
           final arguments = methodCall.arguments as Map<Object?, Object?>;
           final dataSource = arguments["dataSource"] as Map<Object?, Object?>;
           sentUri = dataSource["uri"] as String?;
+          const codec = StandardMethodCodec();
           Future.microtask(() => messenger.handlePlatformMessage(
                 "better_player_channel/videoEvents${arguments["textureId"]}",
-                const StandardMethodCodec()
-                    .encodeSuccessEnvelope(<String, dynamic>{
-                  "event": "initialized",
-                  "height": 720.0,
-                  "width": 1280.0,
-                  "duration": 100,
-                }),
+                failSetDataSource
+                    ? codec.encodeErrorEnvelope(
+                        code: "VideoError",
+                        message: "Failed to load video: Cannot Open")
+                    : codec.encodeSuccessEnvelope(<String, dynamic>{
+                        "event": "initialized",
+                        "height": 720.0,
+                        "width": 1280.0,
+                        "duration": 100,
+                      }),
                 (ByteData? data) {},
               ));
           return null;
@@ -80,6 +88,33 @@ void main() {
 
       expect(createdFiles(), [matches(r"^better_player_\d+\.mp4$")]);
       expect(sentUri, endsWith(".mp4"));
+    });
+
+    test("file is deleted on dispose", () async {
+      final controller =
+          BetterPlayerMockController(const BetterPlayerConfiguration());
+      await controller.setupDataSource(BetterPlayerDataSource.memory([1, 2]));
+      expect(createdFiles(), hasLength(1));
+
+      controller.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(createdFiles(), isEmpty);
+    });
+
+    test("file is deleted on dispose when player fails to open it", () async {
+      failSetDataSource = true;
+      final controller =
+          BetterPlayerMockController(const BetterPlayerConfiguration());
+      await expectLater(
+          controller.setupDataSource(BetterPlayerDataSource.memory([1, 2])),
+          throwsA(isA<PlatformException>()));
+      expect(createdFiles(), hasLength(1));
+
+      controller.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(createdFiles(), isEmpty);
     });
   });
 }

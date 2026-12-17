@@ -585,6 +585,9 @@ class BetterPlayerController {
         );
 
         if (file.existsSync()) {
+          // Tracked before setup, so the file is deleted in dispose also when
+          // the player fails to open it (setFileDataSource throws then).
+          _tempFiles.add(file);
           await videoPlayerController?.setFileDataSource(
             file,
             showNotification: _betterPlayerDataSource
@@ -603,7 +606,6 @@ class BetterPlayerController {
                 ?.activityName,
             clearKey: _betterPlayerDataSource?.drmConfiguration?.clearKey,
           );
-          _tempFiles.add(file);
         } else {
           throw ArgumentError("Couldn't create file from memory.");
         }
