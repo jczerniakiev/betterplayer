@@ -16,14 +16,14 @@ static void* playbackBufferEmptyContext = &playbackBufferEmptyContext;
 static void* playbackBufferFullContext = &playbackBufferFullContext;
 static void* presentationSizeContext = &presentationSizeContext;
 
-
+@implementation BetterPlayer {
 #if TARGET_OS_IOS
-void (^__strong _Nonnull _restoreUserInterfaceForPIPStopCompletionHandler)(BOOL);
-API_AVAILABLE(ios(9.0))
-AVPictureInPictureController *_pipController;
+    // Per player instance: a global would be shared by all players (playlist,
+    // list of videos), so disposing one player could stop PiP of another.
+    AVPictureInPictureController* _pipController;
 #endif
+}
 
-@implementation BetterPlayer
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super init];
     NSAssert(self, @"super init cannot be nil");
@@ -609,13 +609,16 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 {
     self._pictureInPicture = pictureInPicture;
     if (@available(iOS 9.0, *)) {
-        if (_pipController && self._pictureInPicture && ![_pipController isPictureInPictureActive]) {
+        // Controller captured now, so a controller replaced in the meantime
+        // (usePlayerLayer) isn't started / stopped by this call.
+        AVPictureInPictureController* pipController = _pipController;
+        if (pipController && self._pictureInPicture && ![pipController isPictureInPictureActive]) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [_pipController startPictureInPicture];
+                [pipController startPictureInPicture];
             });
-        } else if (_pipController && !self._pictureInPicture && [_pipController isPictureInPictureActive]) {
+        } else if (pipController && !self._pictureInPicture && [pipController isPictureInPictureActive]) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                [_pipController stopPictureInPicture];
+                [pipController stopPictureInPicture];
             });
         } else {
             // Fallback on earlier versions
@@ -623,14 +626,6 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 }
 
 #if TARGET_OS_IOS
-- (void)setRestoreUserInterfaceForPIPStopCompletionHandler:(BOOL)restore
-{
-    if (_restoreUserInterfaceForPIPStopCompletionHandler != NULL) {
-        _restoreUserInterfaceForPIPStopCompletionHandler(restore);
-        _restoreUserInterfaceForPIPStopCompletionHandler = NULL;
-    }
-}
-
 - (void)setupPipController {
     if (@available(iOS 9.0, *)) {
         [[AVAudioSession sharedInstance] setActive: YES error: nil];
@@ -674,7 +669,7 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 
 - (void)disablePictureInPicture
 {
-    [self setPictureInPicture:true];
+    [self setPictureInPicture:false];
     if (__playerLayer){
         [self._playerLayer removeFromSuperlayer];
         self._playerLayer = nil;
@@ -709,7 +704,9 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 }
 
 - (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL))completionHandler {
-    [self setRestoreUserInterfaceForPIPStopCompletionHandler: true];
+    // Player view stays in the app during PiP, so there's nothing to restore.
+    // The system waits for this handler before finishing the stop.
+    completionHandler(YES);
 }
 
 - (void) setAudioTrack:(NSString*) name index:(int) index{
